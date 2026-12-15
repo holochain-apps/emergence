@@ -83,6 +83,8 @@ export type Amenity = {
 export interface SessionEntryRecord {
   entry: Session
   actionHash: ActionHash
+  /** The action timestamp of this version, in microseconds (for Moss search). */
+  timestamp?: number
   record : {
     entry: Session,
     actionHash: ActionHash
@@ -97,6 +99,7 @@ export const makeSRec = (record: EntryRecord<Session>): SessionEntryRecord => {
   let sRec: SessionEntryRecord = {
     entry,
     actionHash: record.actionHash,
+    timestamp: record.record?.signed_action?.hashed?.content?.header?.timestamp,
     record: {
       entry,
       actionHash: record.actionHash,

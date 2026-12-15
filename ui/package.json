@@ -7,6 +7,7 @@
     "build": "vite build",
     "build-check": "npm run check && vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run",
     "package": "rm -f dist.zip && npm run build && cd dist && bestzip ../dist.zip *"
   },
   "dependencies": {
@@ -25,8 +26,8 @@
     "@square/svelte-store": "^1.0.18",
     "@tauri-apps/api": "^2.10.1",
     "@tauri-apps/plugin-os": "^2.2.0",
-    "@theweave/api": "^0.7.0-rc.1",
-    "@theweave/elements": "^0.7.0-rc.1",
+    "@theweave/api": "^0.7.0-rc.7",
+    "@theweave/elements": "^0.7.0-rc.3",
     "@ts-stack/markdown": "^1.4.0",
     "@types/blake2b": "2.1.0",
     "@types/javascript-time-ago": "^2.0.3",
@@ -55,7 +56,8 @@
     "svelte-check": "^2.10.3",
     "tslib": "^2.4.1",
     "typescript": "^5.9.3",
-    "vite": "^4.0.4"
+    "vite": "^4.0.4",
+    "vitest": "^0.34.6"
   },
   "type": "module"
 }

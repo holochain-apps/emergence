@@ -1,14 +1,28 @@
-import type { AppletHash, AppletServices, AssetInfo, RecordInfo, WAL, WeaveServices } from '@theweave/api';
-import { type AppClient, type RoleName, type ZomeName } from '@holochain/client';
-import { EmergenceStore } from './stores/emergence-store';
-import { EmergenceClient } from './emergence-client';
-import { ROLE_NAME } from './emergence/emergence/types';
-import { CloneManagerStore } from './stores/clone-manager-store';
+import type { AppletHash, AppletServices, AssetInfo, RecordInfo, SearchHit, SearchOptions, WAL, WeaveServices } from '@theweave/api';
+import type { AppClient, Record as HcRecord } from '@holochain/client';
+import { EntryRecord } from '@holochain-open-dev/utils';
+import { ROLE_NAME, ZOME_NAME, type Session, type Space } from './emergence/emergence/types';
+import { SESSION_ICON_SRC, SPACE_ICON_SRC } from './moss-search';
+import { loadAndSearch } from './moss-search-load';
 
+/** The number of hits the legacy `search` (a Moss without `searchAssets`) returns. */
+const LEGACY_SEARCH_LIMIT = 50;
 
-const SESSION_ICON_SRC = `data:image/svg+xml;utf8,<svg width="800px" height="800px" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="none"><g fill="black" fill-rule="evenodd" clip-rule="evenodd"><path d="M8.675 4.173a.75.75 0 00-1.35 0l-1.14 2.359-2.546.38a.75.75 0 00-.418 1.273l1.85 1.84-.437 2.6a.75.75 0 001.094.786L8 12.19l2.272 1.22a.75.75 0 001.094-.785l-.437-2.602 1.85-1.839a.75.75 0 00-.418-1.273l-2.545-.38-1.14-2.359zM7.362 7.542L8 6.222l.638 1.32a.75.75 0 00.565.415l1.459.218-1.066 1.059a.75.75 0 00-.21.656l.247 1.476-1.278-.686a.75.75 0 00-.71 0l-1.278.686.248-1.476a.75.75 0 00-.211-.656l-1.066-1.06 1.46-.217a.75.75 0 00.564-.415z"/><path d="M12 .75a.75.75 0 00-1.5 0V1h-5V.75a.75.75 0 00-1.5 0V1H2.25A2.25 2.25 0 000 3.25v10.5A2.25 2.25 0 002.25 16h11.5A2.25 2.25 0 0016 13.75V3.25A2.25 2.25 0 0013.75 1H12V.75zm-8 2.5V2.5H2.25a.75.75 0 00-.75.75v10.5c0 .414.336.75.75.75h11.5a.75.75 0 00.75-.75V3.25a.75.75 0 00-.75-.75H12v.75a.75.75 0 01-1.5 0V2.5h-5v.75a.75.75 0 01-1.5 0z"/></g></svg>`
-
-let store: EmergenceStore | undefined
+/** The entry of the latest version of a session or space, by its original hash. */
+async function latestEntry<T>(appletClient: AppClient, fn_name: string, hash: Uint8Array): Promise<T | undefined> {
+  try {
+    const record = await appletClient.callZome({
+      role_name: ROLE_NAME,
+      zome_name: ZOME_NAME,
+      fn_name,
+      payload: hash,
+    }) as HcRecord | undefined;
+    if (record) return new EntryRecord<T>(record).entry;
+  } catch (e) {
+    console.log(`Error in ${fn_name}`, e);
+  }
+  return undefined;
+}
 
 export const appletServices: AppletServices = {
     // Types of attachment that this Applet offers for other Applets to be created
@@ -19,35 +33,20 @@ export const appletServices: AppletServices = {
       wal: WAL,
       recordInfo: RecordInfo
     ): Promise<AssetInfo | undefined> => {
-      if (!store) {
-        try {
-          const cloneManager = new CloneManagerStore(appletClient);
-          store = await cloneManager.activeStore.load();
-        } catch(e) {
-          console.log("Error creating store", e)
-        }
-      }
       if (recordInfo) {
         const entryType: string = recordInfo.entryType
 
         if (entryType == "session") {
-          let name = "Session"
-          if (store) {
-            const sessionHash = wal.hrl[1]
-            try {
-              await store.fetchSession([sessionHash])
-              const session = store.getSession(sessionHash)
-              if (session) {
-                name = session.record.entry.title
-              }
-
-            }catch(e) {
-              console.log("Error fetching session", e)
-            }
-          }
+          const session = await latestEntry<Session>(appletClient, "get_session", wal.hrl[1])
           return {
             icon_src: SESSION_ICON_SRC,
-            name,
+            name: session?.title || "Session",
+          };
+        } else if (entryType == "space") {
+          const space = await latestEntry<Space>(appletClient, "get_space", wal.hrl[1])
+          return {
+            icon_src: SPACE_ICON_SRC,
+            name: space?.name || "Space",
           };
         } else {
           throw new Error("unknown entry type:"+ entryType)
@@ -56,13 +55,36 @@ export const appletServices: AppletServices = {
         throw new Error("Null WAL not supported, must supply a recordInfo")
       }
     },
+    // An older Moss calls only `search`: give it the WALs of the same hits.
     search: async (
       appletClient: AppClient,
-      appletHash: AppletHash,
-      weServices: WeaveServices,
+      _appletHash: AppletHash,
+      _weaveServices: WeaveServices,
       searchFilter: string
     ): Promise<Array<WAL>> => {
-        return []
+      try {
+        const hits = await loadAndSearch(appletClient, searchFilter, {
+          limit: LEGACY_SEARCH_LIMIT,
+          maxMatchesPerHit: 0,
+        });
+        return hits.map((hit) => hit.wal);
+      } catch (e) {
+        console.error('search failed', e);
+        return [];
+      }
+    },
+    searchAssets: async (
+      appletClient: AppClient,
+      _appletHash: AppletHash,
+      _weaveServices: WeaveServices,
+      searchFilter: string,
+      options: SearchOptions,
+    ): Promise<Array<SearchHit>> => {
+      try {
+        return await loadAndSearch(appletClient, searchFilter, options);
+      } catch (e) {
+        console.error('searchAssets failed', e);
+        return [];
+      }
     },
 };
-  

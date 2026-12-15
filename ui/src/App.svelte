@@ -38,6 +38,7 @@
   import { Base64 } from 'js-base64'
   import { WeaveClient, initializeHotReload, isWeaveContext } from '@theweave/api';
   import { appletServices } from './we';
+  import { setMainStore } from './moss-search-load';
   import { CloneManagerStore, isStewardClone } from './stores/clone-manager-store';
   import { get } from 'svelte/store';
   import CloneManagerDialog from './emergence/emergence/CloneManagerDialog.svelte';
@@ -60,6 +61,7 @@
   enum RenderType {
     App,
     Session,
+    Space,
   }
   let renderType = RenderType.App
   let wal
@@ -246,6 +248,10 @@
                             renderType = RenderType.Session
                             wal = weClient.renderInfo.view.wal
                             break;
+                          case "space":
+                            renderType = RenderType.Space
+                            wal = weClient.renderInfo.view.wal
+                            break;
                           default:
                             throw new Error("Unknown entry type:"+weClient.renderInfo.view.recordInfo.entryType);
                         }
@@ -308,7 +314,8 @@
         }
       }
 
-      await cloneManagerStore.activeStore.load();
+      const activeStore = await cloneManagerStore.activeStore.load();
+      if (isWeaveContext()) setMainStore(activeStore);
       appPhase = 'ready';
       connected = true;
     } catch (e) {
@@ -472,6 +479,17 @@ let sessionSummary = true
             on:session-close={()=>sessionSummary = true}
               sessionHash={wal.hrl[1]}></SessionDetail>
           {/if}
+        {:else}
+          Not Found
+        {/if}
+      </div>
+    {:else if renderType == RenderType.Space}
+      {@const space = $store.getSpace(wal.hrl[1])}
+      <div style="margin:5px;">
+        {#if space}
+          <file-storage-context client={$store.fileStorageClient}>
+            <SpaceDetail space={space}></SpaceDetail>
+          </file-storage-context>
         {:else}
           Not Found
         {/if}
